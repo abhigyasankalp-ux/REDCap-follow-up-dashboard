@@ -92,6 +92,11 @@ def run_tests():
         print(f"  --> REGRESSION FAILURE: Pending follow-ups is {len(pending_list)}! Must be > 0!")
         return False
 
+    # LOST TO FOLLOW-UP INVARIANT: MUST NEVER BE 0!
+    if len(lost_list) <= 0:
+        print(f"  --> REGRESSION FAILURE: Lost to follow-up is {len(lost_list)}! Must be > 0!")
+        return False
+
     # Neonatal Deaths Invariant: MUST NEVER BE 0!
     if len(nd_list) <= 0:
         print(f"  --> REGRESSION FAILURE: Neonatal deaths is {len(nd_list)}! Must be > 0!")

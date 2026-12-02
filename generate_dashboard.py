@@ -331,7 +331,7 @@ def categorize_lost_remark(val):
         return None
     
     # 1. Wrong Number
-    if any(k in r for k in ['wrong', 'rung', 'rong', 'गलत']):
+    if any(k in r for k in ['wrong', 'worng', 'rung', 'rong', 'गलत']):
         return 'Wrong Number'
     # 2. Switched Off
     if any(k in r for k in ['switch', 'swich', 'स्विच']):
@@ -1878,7 +1878,7 @@ def main():
                     ['Q9. Call Date_Time    409', 'Q9. Call Date_Time    .6']
                 ],
                 'followup_coord': b1_fc,
-                'remark_cols': ['Q31. Remarks460', 'Q31.Remarks282', 'Q31.Remarks']
+                'remark_cols': ['Q31. Remarks460', 'Q31. Remarks.2', 'Q31.Remarks282', 'Q31.Remarks.2', 'Q31.Remarks']
             },
             {
                 'index': 2,
@@ -1913,7 +1913,7 @@ def main():
                     ['Q9. Call Date_Time    470', 'Q9. Call Date_Time    .7']
                 ],
                 'followup_coord': b2_fc,
-                'remark_cols': ['Q31. Remarks521', 'Q31.Remarks340', 'Q31.Remarks162']
+                'remark_cols': ['Q31. Remarks521', 'Q31. Remarks.3', 'Q31.Remarks340', 'Q31.Remarks.3', 'Q31.Remarks162', 'Q31.Remarks.1']
             },
             {
                 'index': 3,
@@ -1948,7 +1948,7 @@ def main():
                     ['Q9. Call Date_Time    531', 'Q9. Call Date_Time    .8']
                 ],
                 'followup_coord': b3_fc,
-                'remark_cols': ['Q31. Remarks582', 'Q31. Remarks399', 'Q31. Remarks']
+                'remark_cols': ['Q31. Remarks582', 'Q31. Remarks.4', 'Q31. Remarks399', 'Q31. Remarks.1', 'Q31. Remarks']
             }
         ]
 
@@ -2262,10 +2262,6 @@ def main():
                 if rc in row and pd.notna(row[rc]) and str(row[rc]).strip() != "":
                     baby_remark = str(row[rc]).strip()
                     break
-            if not baby_remark and 'Q31. Remarks460' in row and pd.notna(row['Q31. Remarks460']):
-                val_zn = str(row['Q31. Remarks460']).strip()
-                if val_zn != "":
-                    baby_remark = val_zn
 
             # Day 29 follow up status evaluation
             call3_status = call_statuses[2] if len(call_statuses) >= 3 else ""

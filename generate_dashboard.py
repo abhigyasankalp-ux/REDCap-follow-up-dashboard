@@ -31,9 +31,9 @@ def clean_and_parse_date(val):
     if val is None or pd.isna(val):
         return pd.NaT
     if isinstance(val, pd.Timestamp):
-        return val
+        return val.normalize()
     if hasattr(val, 'date') and not isinstance(val, str):
-        return pd.to_datetime(val)
+        return pd.to_datetime(val).normalize()
         
     try:
         if val in _DATE_CACHE:
@@ -42,11 +42,19 @@ def clean_and_parse_date(val):
         pass
 
     res = _clean_and_parse_date_uncached(val)
+    if pd.notna(res):
+        res = res.normalize()
     try:
         _DATE_CACHE[val] = res
     except (TypeError, KeyError):
         pass
     return res
+
+def calendar_days_diff(end_dt, start_dt):
+    """Calculate exact calendar-day difference (end_dt.date() - start_dt.date()).days."""
+    if pd.isna(end_dt) or pd.isna(start_dt):
+        return np.nan
+    return (end_dt.date() - start_dt.date()).days
 
 def _clean_and_parse_date_uncached(val):
     if isinstance(val, (int, float, np.integer, np.floating)):
@@ -794,7 +802,7 @@ def populate_excel_reporting_format(df_redcap):
                     
                     age_at_death = np.nan
                     if is_dead and pd.notna(first_death) and pd.notna(row['parsed_deliv_date']):
-                        age_at_death = (first_death - row['parsed_deliv_date']).days
+                        age_at_death = calendar_days_diff(first_death, row['parsed_deliv_date'])
                         
                     is_neonatal_death = is_lb and ((pd.notna(age_at_death) and 0 <= age_at_death <= 28) or (pd.isna(age_at_death) and (is_dead_in_calls or is_notif_dead or is_reg_dead or pd.notna(first_death))))
                     is_early_death = is_lb and pd.notna(age_at_death) and 0 <= age_at_death <= 7
@@ -1146,16 +1154,14 @@ def auto_upload_to_github(repo_url='https://github.com/abhigyasankalp-ux/REDCap-
     import subprocess
     import shutil
     import glob
-    import json
     import urllib.parse
-    import re
-    
+
     print("\n" + "=" * 65)
     print("      AUTOMATED GITHUB REPOSITORY SYNC & UPLOAD")
     print("=" * 65)
-    
+
     status_file = '.github_sync_status.json'
-    
+
     def record_sync_status(success, message, commit=''):
         try:
             with open(status_file, 'w', encoding='utf-8') as f:
@@ -1197,7 +1203,7 @@ def auto_upload_to_github(repo_url='https://github.com/abhigyasankalp-ux/REDCap-
         print(f"  [NOTICE] {msg}")
         record_sync_status(False, "Git is not installed on this system")
         return False
-        
+
     print(f"  [INFO] Using Git binary: {git_bin}")
 
     def mask_credentials(s):
@@ -1220,7 +1226,7 @@ def auto_upload_to_github(repo_url='https://github.com/abhigyasankalp-ux/REDCap-
                 pass
         if not token and os.environ.get('GITHUB_TOKEN'):
             token = os.environ.get('GITHUB_TOKEN').strip()
-            
+
         if token and '@github.com' not in repo_url:
             encoded_token = urllib.parse.quote(token, safe='')
             auth_repo_url = repo_url.replace('https://', f'https://oauth2:{encoded_token}@')
@@ -1230,7 +1236,7 @@ def auto_upload_to_github(repo_url='https://github.com/abhigyasankalp-ux/REDCap-
         if not os.path.exists('.git'):
             print("  [INFO] Initializing new Git repository on 'main' branch...")
             subprocess.run([git_bin, 'init', '-b', 'main'], check=True, capture_output=True)
-            
+
         # Ensure user identity is configured so 'git commit' never throws fatal errors on new systems
         u_name = subprocess.run([git_bin, 'config', 'user.name'], capture_output=True, text=True).stdout.strip()
         u_email = subprocess.run([git_bin, 'config', 'user.email'], capture_output=True, text=True).stdout.strip()
@@ -1264,7 +1270,7 @@ def auto_upload_to_github(repo_url='https://github.com/abhigyasankalp-ux/REDCap-
         # 2. Stage allowed files (honoring .gitignore to protect raw patient data)
         print("  [INFO] Staging dashboard and application files (honoring .gitignore)...")
         subprocess.run([git_bin, 'add', '-A'], check=True, capture_output=True)
-        
+
         status_proc = subprocess.run([git_bin, 'status', '--porcelain'], capture_output=True, text=True)
         if not status_proc.stdout.strip():
             print("  [INFO] No changes detected in dashboard build. Working tree is clean.")
@@ -1275,10 +1281,10 @@ def auto_upload_to_github(repo_url='https://github.com/abhigyasankalp-ux/REDCap-
             c_proc = subprocess.run([git_bin, 'commit', '-m', commit_msg], capture_output=True, text=True)
             if c_proc.returncode != 0:
                 print(f"  [WARNING] Commit notice: {mask_credentials(c_proc.stderr.strip())}")
-            
+
         print("  [INFO] Pushing latest changes to GitHub repository...")
         push_proc = subprocess.run([git_bin, 'push', '-u', 'origin', 'main'], capture_output=True, text=True, timeout=90)
-        
+
         # If push failed because remote moved ahead, retry with rebase
         if push_proc.returncode != 0 and 'non-fast-forward' in (push_proc.stderr + push_proc.stdout):
             print("  [INFO] Retrying push with rebase synchronization...")
@@ -1308,7 +1314,7 @@ def auto_upload_to_github(repo_url='https://github.com/abhigyasankalp-ux/REDCap-
             print("  " + "!" * 60 + "\n")
             record_sync_status(False, err_msg)
             return False
-            
+
     except subprocess.TimeoutExpired:
         msg = "Git push timed out (waiting for network or credentials prompt)."
         print(f"  [WARNING] {msg}")
@@ -1330,7 +1336,7 @@ def main():
     print("=================================================================")
     print("          REDCAP NEWBORN FOLLOW-UP DASHBOARD GENERATOR           ")
     print("=================================================================")
-    print("Current time: 2026-08-22")
+    print(f"Current date: {datetime.now().strftime('%Y-%m-%d')}")
     
     engine = None
     try:
@@ -1681,7 +1687,7 @@ def main():
     unique_places_of_death = set()
     unique_stillbirth_places = set()
     
-    current_date = datetime(2026, 8, 20)
+    current_date = pd.Timestamp(datetime.now().date())
     skip_validation = ('--skip-validation' in sys.argv or '--no-validation' in sys.argv)
     if skip_validation:
         print("Analyzing records [FAST MODE: Validation checks skipped per user option]...")
@@ -1742,12 +1748,6 @@ def main():
             if dp_col in row and pd.notna(row[dp_col]) and str(row[dp_col]).strip() != '':
                 deliv_place = str(row[dp_col]).strip()
                 break
-        
-        # If public facility column BY is blank and delivery was at Home (Col BJ), set place to 'Home'
-        if deliv_place == "Not Recorded" and deliv_loc == "Home":
-            deliv_place = "Home"
-        elif deliv_place == "Not Recorded" and deliv_loc == "On the way":
-            deliv_place = "On the way"
         
         # Parse Q26. MP ID (optional) (Column AR) and Q23. Mother RCH / Aadhaar ID (optional) (Column AO)
         mp_id_26 = str(row[ar_col]).strip() if ar_col and ar_col in row and pd.notna(row[ar_col]) else ""
@@ -1992,11 +1992,11 @@ def main():
         if pd.notna(row.get('Q32. LMP Date (dd/mm/yyyy)')) and pd.notna(deliv_date):
             lmp_date = clean_and_parse_date(row['Q32. LMP Date (dd/mm/yyyy)'])
             if pd.notna(lmp_date):
-                ga_vals.append(round((deliv_date - lmp_date).days / 7.0, 1))
+                ga_vals.append(round(calendar_days_diff(deliv_date, lmp_date) / 7.0, 1))
         if pd.notna(row.get('Q38. If available, what is the EDD mentioned in the document (done before 20 weeks of gestation)?')) and pd.notna(deliv_date):
             edd_date = clean_and_parse_date(row['Q38. If available, what is the EDD mentioned in the document (done before 20 weeks of gestation)?'])
             if pd.notna(edd_date):
-                ga_vals.append(round(40.0 - (edd_date - deliv_date).days / 7.0, 1))
+                ga_vals.append(round(40.0 - calendar_days_diff(edd_date, deliv_date) / 7.0, 1))
         if len(ga_vals) >= 2:
             if max(ga_vals) - min(ga_vals) > 1.5:
                 disc_notif_reg.append(f"1.4 Gestational Age Mismatch (गर्भधारण आयु में विसंगति: Derived {ga_vals})")
@@ -2193,34 +2193,34 @@ def main():
             
             if not is_stillbirth and (is_dead_in_calls or is_notif_dead or is_reg_dead or pd.notna(first_death)):
                 if pd.notna(current_death):
-                    age_days = (current_death - current_deliv).days
+                    age_days = calendar_days_diff(current_death, current_deliv)
                     if age_days < 0:
                         swapped_death = swap_md(current_death)
-                        if pd.notna(swapped_death) and (swapped_death - current_deliv).days >= 0 and (swapped_death - current_deliv).days <= 28:
+                        if pd.notna(swapped_death) and 0 <= calendar_days_diff(swapped_death, current_deliv) <= 28:
                             current_death = swapped_death
                         else:
                             swapped_deliv = swap_md(current_deliv)
-                            if pd.notna(swapped_deliv) and (current_death - swapped_deliv).days >= 0 and (current_death - swapped_deliv).days <= 28:
+                            if pd.notna(swapped_deliv) and 0 <= calendar_days_diff(current_death, swapped_deliv) <= 28:
                                 current_deliv = swapped_deliv
                             else:
-                                if pd.notna(swapped_death) and pd.notna(swapped_deliv) and (swapped_death - swapped_deliv).days >= 0 and (swapped_death - swapped_deliv).days <= 28:
+                                if pd.notna(swapped_death) and pd.notna(swapped_deliv) and 0 <= calendar_days_diff(swapped_death, swapped_deliv) <= 28:
                                     current_death = swapped_death
                                     current_deliv = swapped_deliv
                                     
                     elif age_days > 28:
                         swapped_death = swap_md(current_death)
-                        if pd.notna(swapped_death) and (swapped_death - current_deliv).days >= 0 and (swapped_death - current_deliv).days <= 28:
+                        if pd.notna(swapped_death) and 0 <= calendar_days_diff(swapped_death, current_deliv) <= 28:
                             current_death = swapped_death
                         else:
                             swapped_deliv = swap_md(current_deliv)
-                            if pd.notna(swapped_deliv) and (current_death - swapped_deliv).days >= 0 and (current_death - swapped_deliv).days <= 28:
+                            if pd.notna(swapped_deliv) and 0 <= calendar_days_diff(current_death, swapped_deliv) <= 28:
                                 current_deliv = swapped_deliv
                             else:
-                                if pd.notna(swapped_death) and pd.notna(swapped_deliv) and (swapped_death - swapped_deliv).days >= 0 and (swapped_death - swapped_deliv).days <= 28:
+                                if pd.notna(swapped_death) and pd.notna(swapped_deliv) and 0 <= calendar_days_diff(swapped_death, swapped_deliv) <= 28:
                                     current_death = swapped_death
                                     current_deliv = swapped_deliv
                     
-                    age_at_death = (current_death - current_deliv).days
+                    age_at_death = calendar_days_diff(current_death, current_deliv)
                     b_death_date = None if pd.isna(current_death) else current_death.strftime("%Y-%m-%d")
                 
                 if is_live_born and ((pd.notna(age_at_death) and 0 <= age_at_death <= 28) or (pd.isna(age_at_death) and (is_dead_in_calls or is_notif_dead or is_reg_dead or pd.notna(first_death)))):
@@ -2317,7 +2317,7 @@ def main():
 
             # Day 29 follow up status missing (2.1)
             if pd.notna(deliv_date):
-                is_due = (current_date - deliv_date).days >= 29
+                is_due = calendar_days_diff(current_date, deliv_date) >= 29
             if is_live_born and is_due and is_pending:
                 disc_day29.append(f"2.1 शिशु {b_conf['index']}: Status of baby at Day 29 follow-up missing/due (डे 29 फॉलो-अप अपूर्ण या लंबित है)")
 
@@ -2368,8 +2368,6 @@ def main():
                     row_neonatal_deaths += 1
                     if place_of_death and place_of_death != "Not Recorded":
                         unique_places_of_death.add(place_of_death)
-                    if deliv_place and deliv_place != "Not Recorded":
-                        unique_stillbirth_places.add(deliv_place)
                     
             if is_stillbirth:
                 baby_status = 'Stillbirth'
@@ -2986,7 +2984,7 @@ def main():
                     death_d = adm_d + pd.Timedelta(days=los)
                     
                 # Calculate age at death in days from Date of Birth to Discharge/Death date
-                age_days = (death_d - dob).days if (pd.notna(death_d) and pd.notna(dob)) else np.nan
+                age_days = calendar_days_diff(death_d, dob) if (pd.notna(death_d) and pd.notna(dob)) else np.nan
                 if pd.isna(age_days) and pd.notna(s_row.get('Age at Death (days)')):
                     try:
                         age_days = float(s_row.get('Age at Death (days)'))
@@ -3052,7 +3050,7 @@ def main():
                     
                     rc_d = rc.get('parsed_deliv_date_dt')
                     if pd.notna(rc_d) and pd.notna(dob):
-                        days_diff = abs((rc_d - dob).days)
+                        days_diff = abs(calendar_days_diff(rc_d, dob))
                         if days_diff == 0: score += 40
                         elif days_diff <= 3: score += 20
                         elif days_diff <= 7: score += 10
@@ -3089,7 +3087,7 @@ def main():
                 if not matched_rc and contact and contact in rc_phone and pd.notna(dob):
                     for rc in rc_phone[contact]:
                         rc_d = rc.get('parsed_deliv_date_dt')
-                        if pd.notna(rc_d) and abs((rc_d - dob).days) <= 7:
+                        if pd.notna(rc_d) and abs(calendar_days_diff(rc_d, dob)) <= 7:
                             matched_rc = rc
                             break
                 # 5. Clean Mother Name + Block match
@@ -3197,7 +3195,7 @@ def main():
                     # 4. Delivery Date vs Date of Birth
                     rc_dd_parsed = clean_and_parse_date(rc_deliv_date)
                     if pd.notna(rc_dd_parsed) and pd.notna(dob):
-                        dob_matched = (abs((rc_dd_parsed - dob).days) == 0)
+                        dob_matched = (abs(calendar_days_diff(rc_dd_parsed, dob)) == 0)
 
                     # 5. Mother Name & Father Name separately
                     m_sim = 0.0
@@ -3218,7 +3216,7 @@ def main():
                     for b in matched_rc.get('babies', []):
                         if b.get('death_date'):
                             b_dd = clean_and_parse_date(b['death_date'])
-                            if pd.notna(b_dd) and pd.notna(death_d) and abs((b_dd - death_d).days) <= 3:
+                            if pd.notna(b_dd) and pd.notna(death_d) and abs(calendar_days_diff(b_dd, death_d)) <= 3:
                                 death_date_matched = True
                                 rc_death_date = b_dd.strftime("%Y-%m-%d")
                                 if b.get('age_at_death') is not None:
@@ -3407,7 +3405,7 @@ def main():
 
                     age_days = None
                     if pd.notna(death_d) and pd.notna(dob):
-                        age_days = (death_d - dob).days
+                        age_days = calendar_days_diff(death_d, dob)
 
                     # Neonatal death definition: 0 <= age_at_death <= 28 days
                     if age_days is None or age_days < 0 or age_days > 28:
@@ -3554,7 +3552,7 @@ def main():
                         # 4. Delivery Date vs Date of Birth
                         rc_dd_parsed = clean_and_parse_date(rc_deliv_date)
                         if pd.notna(rc_dd_parsed) and pd.notna(dob):
-                            dob_matched = (abs((rc_dd_parsed - dob).days) == 0)
+                            dob_matched = (abs(calendar_days_diff(rc_dd_parsed, dob)) == 0)
 
                         # 5. Mother Name & Father Name separately
                         m_sim = 0.0
@@ -3575,7 +3573,7 @@ def main():
                         for b in matched_rc.get('babies', []):
                             if b.get('death_date'):
                                 b_dd = clean_and_parse_date(b['death_date'])
-                                if pd.notna(b_dd) and pd.notna(death_d) and abs((b_dd - death_d).days) <= 3:
+                                if pd.notna(b_dd) and pd.notna(death_d) and abs(calendar_days_diff(b_dd, death_d)) <= 3:
                                     death_date_matched = True
                                     rc_death_date = b_dd.strftime("%Y-%m-%d")
                                     if b.get('age_at_death') is not None:
@@ -3906,7 +3904,6 @@ def main():
             'followup_coordinators': sorted(list(unique_followup_coordinators)),
             'places_of_death': sorted(list(unique_places_of_death)),
             'stillbirth_places': sorted(list(unique_stillbirth_places)),  # Dynamic stillbirth places metadata
-            'places_of_delivery': sorted(list(unique_stillbirth_places)),
             'lost_categories': ['Wrong Number', 'Switched Off', 'Not Responding', 'Contact Not Available', 'Out of District / Migrated', 'Other Reason'],
             'anmol_stats': {
                 'home': home_stats,
@@ -4003,6 +4000,7 @@ def main():
 
     # Auto upload to GitHub repository (strictly honors .gitignore)
     auto_upload_to_github()
+
 
 if __name__ == '__main__':
     main()

@@ -1054,7 +1054,7 @@ function updateDashboard() {
 
     let totalBirths = 0;
     let liveBirths = 0;
-    let liveBirthsEligible = 0; // Live births that have completed 28 days
+    let liveBirthsEligible = 0; // Live births eligible for Day 29 follow-up (age >= 29 days)
     let stillbirths = 0;
     let neonatalDeaths = 0;
     let pending = 0;
@@ -1077,7 +1077,7 @@ function updateDashboard() {
                 stillbirths++;
             } else {
                 liveBirths++;
-                if (ageInDays >= 28) {
+                if (ageInDays >= 29) {
                     liveBirthsEligible++;
                 }
                 if (baby.is_neonatal_death) {
@@ -1086,7 +1086,7 @@ function updateDashboard() {
             }
             
             if (baby.status === 'Pending') {
-                if (ageInDays >= 28) {
+                if (ageInDays >= 29) {
                     pending++;
                 }
             } else if (baby.is_lost_to_followup || (baby.status && baby.status.startsWith('Lost:'))) {
@@ -1139,11 +1139,11 @@ function updateDashboard() {
     }
 
     const liveBirthsCompleted = Math.max(0, completed - stillbirths);
-    // Completion rate percentage includes only babies whose 28 days completed
+    // Completion rate percentage includes only babies eligible for Day 29 follow-up (age >= 29 days)
     const completionRate = liveBirthsEligible > 0 ? (liveBirthsCompleted / liveBirthsEligible) * 100 : 0;
     
     document.getElementById('kpi-completion-rate').textContent = `${completionRate.toFixed(1)}%`;
-    document.getElementById('kpi-completion-detail').textContent = `${liveBirthsCompleted.toLocaleString()} of ${liveBirthsEligible.toLocaleString()} eligible live births (≥ 28 days)`;
+    document.getElementById('kpi-completion-detail').textContent = `${liveBirthsCompleted.toLocaleString()} of ${liveBirthsEligible.toLocaleString()} eligible live births (≥ 29 days)`;
 
     document.getElementById('kpi-pending-count').textContent = pending.toLocaleString();
     document.getElementById('kpi-pending-detail').textContent = `${pending.toLocaleString()} babies remaining`;
@@ -1192,9 +1192,9 @@ function updateTabBadges() {
         
         if (activeMonths.length > 0 && !activeMonths.includes('ALL') && !activeMonths.includes(item.delivery_date.substring(0, 7))) return false;
         
-        // Exclude infants in their neonatal period (< 28 days of age)
+        // Exclude infants in their neonatal period (< 29 days of age)
         const ageInDays = getBabyAgeInDays(item.delivery_date);
-        return ageInDays >= 28;
+        return ageInDays >= 29;
     }).length;
     document.getElementById('badge-pending').textContent = countPending.toLocaleString();
 
@@ -2670,24 +2670,13 @@ function renderPendingList() {
         
         if (activeMonths.length > 0 && !activeMonths.includes('ALL') && !activeMonths.includes(item.delivery_date.substring(0, 7))) return false;
         
-        // Pending timeline policy: include cases based on Day 28 eligibility
+        // Pending timeline policy: exclude infants under 29 days of age
         const ageInDays = getBabyAgeInDays(item.delivery_date);
+        if (ageInDays < 29) return false;
 
-        // Pending Type Filter:
-        // ALL: Due Today or Overdue (Age >= 28 Days)
-        // D28: Due Today (28th Day)
-        // D29: Day 29 Follow-up
-        // OVERDUE: Previous Pending Follow-ups (Age >= 29 Days)
-        // ALL_COHORT: All incomplete cases without age restriction
-        if (activePendingType === 'ALL') {
-            if (ageInDays < 28) return false;
-        } else if (activePendingType === 'D28') {
-            if (ageInDays !== 28) return false;
-        } else if (activePendingType === 'D29') {
-            if (ageInDays !== 29) return false;
-        } else if (activePendingType === 'OVERDUE') {
-            if (ageInDays < 29) return false;
-        }
+        // Pending Type Filter (29th Day vs Overdue)
+        if (activePendingType === 'D29' && ageInDays !== 29) return false;
+        if (activePendingType === 'OVERDUE' && ageInDays < 30) return false;
 
         if (searchPending) {
             const matchName = item.name.toLowerCase().includes(searchPending);
@@ -3759,7 +3748,7 @@ function getTabExportData(tabName) {
         ];
         rows = data.map(r => {
             const ageDays = getBabyAgeInDays(r.delivery_date);
-            const pendingStatus = ageDays === 28 ? "Day 28 (Due Today)" : (ageDays === 29 ? "Day 29 Follow-up" : (ageDays >= 30 ? `Overdue (${ageDays}d)` : `Pending (${ageDays}d)`));
+            const pendingStatus = ageDays === 29 ? "Day 29 Follow-up" : (ageDays >= 30 ? `Overdue (${ageDays}d)` : `Pending (${ageDays}d)`);
             const babyIdsStr = (r.babies || []).map(b => b.baby_id || ('Baby ' + b.baby_index)).join('; ');
             return [
                 r.id,
